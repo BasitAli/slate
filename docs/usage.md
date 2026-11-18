@@ -5,9 +5,10 @@
 Auto: `$PWD` under `/path/to/work` → `work`, else `personal`.
 
 ```fish
-slate profile              # show
-slate profile work       # pin
-slate profile auto         # follow cwd again
+slate profile                     # show active + default
+slate profile work              # pin
+slate profile auto                # unpin (cwd / default again)
+slate profile default work      # outside the work root cwd (launcher, home) use work
 ```
 
 Config: `~/.config/slate/<profile>.toml`
