@@ -137,7 +137,14 @@ local function blockCard(b, index)
   end
   local nxt = trunc(b.next or "", 120)
   local note = trunc(b.note or "", 100)
+  local updated = tostring(b.updated or "")
+  if #updated >= 10 then
+    updated = string.sub(updated, 1, 10)
+  end
   local meta = tostring(b.profile or "")
+  if updated ~= "" then
+    meta = meta .. " · " .. updated
+  end
   if chips ~= "" then
     meta = meta .. " · " .. chips
   end

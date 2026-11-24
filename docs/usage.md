@@ -22,20 +22,20 @@ Root resolution: `--root` → profile `root` → `$PWD`.
 ## Blocks (cards)
 
 ```fish
-slate ls                   # open blocks (ithaka + personal)
+slate ls                   # open blocks, newest-touched first (ithaka + personal)
 slate ls --profile ithaka  # one profile
-slate ls --all             # + recent done
-slate show <id|KEY>
-slate prune [block]           # drop duplicate open agent_sessions (1 keeper)        # block/jira/session + neighbors
-slate next <block> "…"
-slate note <block> "…"
+slate ls --all             # + 20 most recently updated (incl. done)
+slate show <id|KEY>        # full node JSON — notes[] is append-only history
+slate prune [block]        # drop duplicate open agent_sessions (1 keeper)
+slate next <block> "…"     # bumps updated
+slate note <block> "…"     # appends to notes[]; bumps updated
 slate done-block <id|jira:KEY>
 ```
 
 ## Implement
 
 ```fish
-slate open PROJ-456                                      # kitty + claude
+slate open PROJ-456                                      # kitty + claude (via uwsm app when present)
 slate open https://…/browse/PROJ-456
 slate open https://github.com/…/pull/1                   # review session
 slate open 'https://….slack.com/archives/…/p…'         # slack session

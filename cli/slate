@@ -9,6 +9,7 @@ import random
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -208,6 +209,19 @@ def neighbors(nid: str, profile: str | None = None) -> list[str]:
     return out
 
 
+def node_updated(node: dict[str, Any]) -> str:
+    """Last touch time. Prefer stored `updated`; else max(started, ended, last note.at)."""
+    if node.get("updated"):
+        return str(node["updated"])
+    cands = [str(node.get("started") or "")]
+    if node.get("ended"):
+        cands.append(str(node["ended"]))
+    notes = node.get("notes") or []
+    if notes:
+        cands.append(str((notes[-1] or {}).get("at") or ""))
+    return max(cands) if any(cands) else ""
+
+
 def ensure_link(a: str, b: str, profile: str | None = None) -> None:
     if a == b:
         die("cannot link a node to itself")
@@ -218,6 +232,13 @@ def ensure_link(a: str, b: str, profile: str | None = None) -> None:
             return
     edges.append({"id": new_id(), "a": x, "b": y, "rel": "related", "at": now()})
     save_edges(edges, profile)
+    # New link = activity on both ends (blocks show up in ls sort).
+    for nid in (a, b):
+        n = get_node(nid, profile) if profile else None
+        if n is None:
+            n = resolve_node(nid, profile)
+        if n and n.get("kind") == "block":
+            update_node(n["id"], profile=node_profile(n) if not profile else profile)
 
 
 def update_node(nid: str, profile: str | None = None, **fields: Any) -> dict[str, Any]:
@@ -228,6 +249,8 @@ def update_node(nid: str, profile: str | None = None, **fields: Any) -> dict[str
                 break
         else:
             die(f"unknown node {nid}")
+    if "updated" not in fields:
+        fields["updated"] = now()
     nodes = load_nodes(profile)
     for i, n in enumerate(nodes):
         if n["id"] == nid:
@@ -660,6 +683,12 @@ def launch_claude(
         "-c",
         fish_c,
     ]
+    # uwsm puts kitty in app-graphical.slice (same as Super+T). Plain Popen from
+    # Noctalia keeps the window in noctalia.service's cgroup — sd-switch restart
+    # then KillMode=control-group's the session. uwsm execs into kitty, so the
+    # returned pid is still the OS-window pid we store as kitty_pid.
+    if shutil.which("uwsm"):
+        cmd = ["uwsm", "app", "--", *cmd]
     try:
         proc = subprocess.Popen(cmd, start_new_session=True)
     except FileNotFoundError as e:
@@ -1016,10 +1045,12 @@ def cmd_ls(args: argparse.Namespace) -> None:
         blocks = [n for n in nodes if n.get("kind") == "block"]
         if not args.all:
             blocks = [n for n in blocks if n.get("status") == "open"]
-        else:
-            blocks = blocks[-20:]
+        blocks.sort(key=node_updated, reverse=True)
+        if args.all:
+            blocks = blocks[:20]
         for b in blocks:
             chips, _open_target = block_chips(b["id"], prof)
+            updated = node_updated(b)
             rows.append(
                 {
                     "id": b["id"],
@@ -1032,21 +1063,28 @@ def cmd_ls(args: argparse.Namespace) -> None:
                     # continue. Jira/PR/Slack tokens are for `slate open KEY|URL` (park+start).
                     "open": b["id"],
                     "note": (b.get("notes") or [{}])[-1].get("text", "") if b.get("notes") else "",
+                    "updated": updated,
                 }
             )
     if args.json:
+        # Panel wants one list: newest-touched first across profiles.
+        rows.sort(key=lambda r: r.get("updated") or "", reverse=True)
         print(json.dumps(rows))
         return
     by_prof: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         by_prof.setdefault(r["profile"], []).append(r)
-    for prof, items in by_prof.items():
+    for prof in profiles:
+        items = by_prof.get(prof) or []
+        if not items:
+            continue
         print(f"# {prof}")
         for r in items:
             chip_s = " ".join(r["chips"])
             nxt = r["next"]
+            day = (r.get("updated") or "")[:10]
             print(
-                f"{r['id']}  [{r['status']}]  {r['title']}  {chip_s}"
+                f"{r['id']}  [{r['status']}]  {day}  {r['title']}  {chip_s}"
                 + (f"  next={nxt}" if nxt else "")
             )
 

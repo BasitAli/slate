@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.16 — 2026-11-24
+
+### Fixed
+
+- `slate open` launches kitty via `uwsm app --` when available, so sessions live in
+  `app-graphical.slice` and survive Noctalia/`sd-switch` restarts (bare `Popen` kept them
+  in `noctalia.service`'s cgroup). Falls back to plain kitty if `uwsm` is missing.
+
+## 0.2.15 — 2026-11-24
+
+### Added
+
+- Block `updated` timestamp (bumped on note / next / status / link; derived for older cards)
+- `ls` / panel sort by `updated` descending; show the date on each card
+
 ## 0.2.14 — 2026-11-18
 
 ### Added
