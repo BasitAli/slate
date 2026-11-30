@@ -35,7 +35,7 @@ slate done-block <id|jira:KEY>
 ## Implement
 
 ```fish
-slate open PROJ-456                                      # kitty + claude (via uwsm app when present)
+slate open PROJ-456                                      # kitty+claude (GUI) or this TTY (SSH/headless)
 slate open https://…/browse/PROJ-456
 slate open https://github.com/…/pull/1                   # review session
 slate open 'https://….slack.com/archives/…/p…'         # slack session
@@ -63,7 +63,7 @@ Parks a block only — does **not** launch Claude. For a session, use `open` wit
 ```fish
 slate capture PROJ-456
 slate capture https://…/browse/PROJ-456
-slate open https://…/browse/PROJ-456   # kitty + claude (reuses block if already captured)
+slate open https://…/browse/PROJ-456   # session (reuses block if already captured)
 ```
 
 ## Wisp
