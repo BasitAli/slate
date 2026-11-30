@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.17 — 2026-11-30
+
+### Fixed
+
+- `slate open` over SSH / headless (no `DISPLAY` / `WAYLAND_DISPLAY`) runs Claude in the
+  current TTY instead of spawning kitty.
+- `slate open` `fish -lc` now `cd`s into the block root inside `-c` so the Ithaka tools
+  PATH hook runs after hm-session-vars (kitty was flashing then exiting: `claude` missing).
+
 ## 0.2.16 — 2026-11-24
 
 ### Fixed

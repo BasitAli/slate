@@ -640,6 +640,58 @@ def focus_block_window(block: dict[str, Any]) -> bool:
     return False
 
 
+def _graphical() -> bool:
+    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+
+
+def _claude_fish_c(
+    seed: str | None,
+    *,
+    resume_id: str | None = None,
+    continue_session: bool = False,
+) -> str:
+    if resume_id:
+        return f"exec claude --resume {shlex.quote(resume_id)}"
+    if continue_session:
+        return "exec claude --continue"
+    return f"exec claude {shlex.quote(seed or '')}"
+
+
+def _fish_c_in_root(
+    root: str,
+    seed: str | None,
+    *,
+    resume_id: str | None = None,
+    continue_session: bool = False,
+) -> str:
+    """cd into root inside -c so ithaka-tools-path PWD hook runs after hm-session-vars.
+
+    conf.d seeds before ITHAKA_TOOLS_BIN exists; kitty --directory alone is not enough.
+    """
+    inner = _claude_fish_c(
+        seed, resume_id=resume_id, continue_session=continue_session
+    )
+    return f"cd {shlex.quote(root)}; {inner}"
+
+
+def exec_claude_here(
+    root: str,
+    seed: str | None,
+    *,
+    resume_id: str | None = None,
+    continue_session: bool = False,
+) -> None:
+    """SSH / headless: take over this TTY (no kitty)."""
+    fish_c = _fish_c_in_root(
+        root, seed, resume_id=resume_id, continue_session=continue_session
+    )
+    os.chdir(root)
+    try:
+        os.execvp("fish", ["fish", "-l", "-c", fish_c])
+    except FileNotFoundError as e:
+        die(f"launch failed: {e}")
+
+
 def launch_claude(
     root: str,
     tab_title: str,
@@ -648,16 +700,15 @@ def launch_claude(
     resume_id: str | None = None,
     continue_session: bool = False,
 ) -> int | None:
-    """Spawn kitty+claude; return kitty OS-window pid (for agent_session.kitty_pid)."""
+    """Spawn kitty+claude; return kitty OS-window pid. No display → None (caller execs)."""
+    fish_c = _fish_c_in_root(
+        root, seed, resume_id=resume_id, continue_session=continue_session
+    )
+    if not _graphical():
+        return None
     bg = random.choice(_KITTY_BG_COLORS)
     # Login fish pulls hm-sessionPath + conf.d (switchboard/twg/mise). Noctalia's
     # systemd PATH does not — don't hardcode dirs; track fish/session config.
-    if resume_id:
-        fish_c = f"exec claude --resume {shlex.quote(resume_id)}"
-    elif continue_session:
-        fish_c = "exec claude --continue"
-    else:
-        fish_c = f"exec claude {shlex.quote(seed or '')}"
     cmd = [
         "kitty",
         "--directory",
@@ -694,6 +745,30 @@ def launch_claude(
     except FileNotFoundError as e:
         die(f"launch failed: {e}")
     return proc.pid
+
+
+def open_claude_session(
+    block: dict[str, Any],
+    root: str,
+    tab_title: str,
+    seed: str | None,
+    *,
+    resume_id: str | None = None,
+    title: str | None = None,
+) -> None:
+    """Record agent_session, then kitty (GUI) or exec claude on this TTY (headless)."""
+    sess_title = title or block.get("title") or tab_title
+    pid = launch_claude(root, tab_title[:48], seed, resume_id=resume_id)
+    ensure_agent_session(
+        block,
+        root=root,
+        title=str(sess_title),
+        kitty_pid=pid,
+        claude_sid=resume_id,
+    )
+    print(block["id"])
+    if pid is None:
+        exec_claude_here(root, seed, resume_id=resume_id)
 
 
 def ensure_agent_session(
@@ -1169,9 +1244,9 @@ def open_existing_block(block: dict[str, Any], root: str | None = None) -> None:
             f"block={block['id']} profile={prof} root={root_dir} resume={resume_id}",
             file=sys.stderr,
         )
-        pid = launch_claude(root_dir, title[:48], None, resume_id=resume_id)
-        ensure_agent_session(block, root=root_dir, title=title, kitty_pid=pid, claude_sid=resume_id)
-        print(block["id"])
+        open_claude_session(
+            block, root_dir, title, None, resume_id=resume_id, title=title
+        )
         return
 
     parts = [f"Continue work on {title}."]
@@ -1183,9 +1258,7 @@ def open_existing_block(block: dict[str, Any], root: str | None = None) -> None:
     if notes:
         parts.append("Latest note: " + str(notes[-1].get("text", ""))[:400])
     print(f"block={block['id']} profile={prof} root={root_dir} resume=seed", file=sys.stderr)
-    pid = launch_claude(root_dir, title[:48], " ".join(parts))
-    ensure_agent_session(block, root=root_dir, title=title, kitty_pid=pid)
-    print(block["id"])
+    open_claude_session(block, root_dir, title, " ".join(parts), title=title)
 
 
 def cmd_open(args: argparse.Namespace) -> None:
@@ -1243,13 +1316,12 @@ def cmd_open(args: argparse.Namespace) -> None:
     title = block.get("title") or tab
     if resume_id:
         print(f"block={block['id']} profile={prof} root={root} resume={resume_id}", file=sys.stderr)
-        pid = launch_claude(root, str(tab)[:48], None, resume_id=resume_id)
-        ensure_agent_session(block, root=root, title=str(title), kitty_pid=pid, claude_sid=resume_id)
+        open_claude_session(
+            block, root, str(tab), None, resume_id=resume_id, title=str(title)
+        )
     else:
         print(f"block={block['id']} profile={prof} root={root}", file=sys.stderr)
-        pid = launch_claude(root, str(tab)[:48], seed)
-        ensure_agent_session(block, root=root, title=str(title), kitty_pid=pid)
-    print(block["id"])
+        open_claude_session(block, root, str(tab), seed, title=str(title))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1369,7 +1441,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser(
         "open",
-        help="kitty+claude: jira key/url, PR/MR url, or Slack permalink",
+        help="claude session (kitty if GUI; this TTY if headless/SSH)",
     )
     sp.add_argument(
         "target",
