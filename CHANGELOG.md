@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.18 — 2026-12-08
+
+### Changed
+
+- `slate ls` human-readable output redesigned as spaced cards with 256-color styling,
+  colored pill tags for child nodes (`jira`, `pr`, `claude session`, `slack`, `pagerduty`),
+  freshness-colored relative dates, and terminal-wrapped `next` steps (with numbered list
+  formatting). Added `--color {auto,always,never}`; `slate ls --json` is unchanged.
+
 ## 0.2.17 — 2026-11-30
 
 ### Fixed

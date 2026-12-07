@@ -12,6 +12,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import textwrap
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1109,14 +1110,516 @@ def block_chips(block_id: str, prof: str) -> tuple[list[str], str | None]:
     return chips, open_target
 
 
+_ANSI_BOLD = "1"
+_ANSI_DIM = "2"
+_ANSI_FG_WHITE = "38;5;255"
+_ANSI_FG_TEXT = "38;5;252"
+_ANSI_FG_MUTED = "38;5;245"
+_ANSI_FG_DIM = "38;5;242"
+_ANSI_FG_RULE = "38;5;239"
+_ANSI_FG_CYAN = "38;5;81"
+_ANSI_FG_VIOLET = "38;5;141"
+_ANSI_FG_GREEN = "38;5;78"
+_ANSI_FG_MINT = "38;5;114"
+_ANSI_FG_GOLD = "38;5;179"
+_ANSI_FG_YELLOW = "38;5;220"
+_ANSI_FG_SAND = "38;5;222"
+
+
+def _use_color(mode: str = "auto") -> bool:
+    if mode == "always":
+        return True
+    if mode == "never":
+        return False
+    if os.environ.get("NO_COLOR"):
+        return False
+    force = os.environ.get("FORCE_COLOR") or os.environ.get("CLICOLOR_FORCE")
+    if force and force != "0":
+        return True
+    return sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+
+
+def _style(text: str, *codes: str, color: bool) -> str:
+    if not color or not codes or not text:
+        return text
+    return f"\033[{';'.join(codes)}m{text}\033[0m"
+
+
+def _pill(
+    label: str,
+    value: str,
+    *,
+    bg: str,
+    label_fg: str,
+    val_fg: str,
+    color: bool,
+    dim_all: bool = False,
+) -> tuple[str, str]:
+    """Build a (plain_text, styled_text) tag pill for a child node."""
+    if not color:
+        plain = f"[{label}: {value}]" if value else f"[{label}]"
+        return plain, plain
+    if dim_all:
+        text = f" {label} {value} " if value else f" {label} "
+        return text, f"\033[48;5;236;38;5;244m{text}\033[0m"
+    if value:
+        plain = f" {label} {value} "
+        styled = (
+            f"\033[{bg};{label_fg}m {label} "
+            f"\033[1;{val_fg}m{value} \033[0m"
+        )
+        return plain, styled
+    plain = f" {label} "
+    styled = f"\033[{bg};1;{val_fg}m {label} \033[0m"
+    return plain, styled
+
+
+def _pr_short_ref(url: str) -> str:
+    if not url:
+        return ""
+    path = urlparse(url).path.rstrip("/")
+    parts = path.split("/")
+    if "merge_requests" in parts:
+        i = parts.index("merge_requests")
+        repo = parts[i - 2] if (i >= 2 and parts[i - 1] == "-") else (parts[i - 1] if i > 0 else "")
+        num = parts[i + 1] if i + 1 < len(parts) else ""
+        if repo and num:
+            return f"{repo}!{num}"
+    if "pull" in parts:
+        i = parts.index("pull")
+        repo = parts[i - 1] if i > 0 else ""
+        num = parts[i + 1] if i + 1 < len(parts) else ""
+        if repo and num:
+            return f"{repo}#{num}"
+    return ""
+
+
+def _block_children(
+    block_id: str,
+    by_id: dict[str, dict[str, Any]],
+    adj: dict[str, list[str]],
+    *,
+    include_done_sessions: bool = False,
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for nid in adj.get(block_id, ()):
+        c = by_id.get(nid)
+        if not c or c.get("kind") == "block":
+            continue
+        kind = str(c.get("kind") or "link")
+        refs = c.get("refs") or {}
+        if kind == "jira":
+            out.append({"kind": "jira", "value": str(refs.get("jira") or "")})
+        elif kind == "code_review":
+            out.append({"kind": "pr", "value": _pr_short_ref(str(refs.get("url") or ""))})
+        elif kind == "agent_session":
+            if include_done_sessions or c.get("status") == "open":
+                out.append({"kind": "claude_session", "value": ""})
+        elif kind == "slack":
+            out.append({"kind": "slack", "value": ""})
+        elif kind == "pagerduty":
+            out.append({"kind": "pagerduty", "value": str(refs.get("ref") or "")})
+        else:
+            out.append({"kind": kind, "value": ""})
+    return out
+
+
+def _format_age(iso_ts: str, now_local: datetime | None = None) -> tuple[str, int | None]:
+    if not iso_ts:
+        return "", None
+    try:
+        dt = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ref = now_local or datetime.now().astimezone()
+        dt_local = dt.astimezone(ref.tzinfo)
+    except ValueError:
+        return iso_ts[:10], None
+    days = (ref.date() - dt_local.date()).days
+    if days == 0:
+        return "today", 0
+    if 1 <= days <= 13:
+        return f"{days}d ago", days
+    if dt_local.year == ref.year:
+        return dt_local.strftime("%b %d"), days
+    return dt_local.strftime("%Y-%m-%d"), days
+
+
+def _format_child_tags(
+    children: list[dict[str, str]], *, color: bool, dim_all: bool = False
+) -> list[tuple[str, str]]:
+    """Return ordered (plain_text, styled_text) pills for linked child nodes."""
+    jiras: list[str] = []
+    seen_jiras: set[str] = set()
+    prs: list[str] = []
+    seen_prs: set[str] = set()
+    bare_pr_count = 0
+    sess_count = 0
+    slack_count = 0
+    pds: list[str] = []
+    other: list[str] = []
+
+    for ch in children:
+        kind = ch.get("kind") or ""
+        val = (ch.get("value") or "").strip()
+        if kind == "jira":
+            key = val or "jira"
+            if key not in seen_jiras:
+                seen_jiras.add(key)
+                jiras.append(key)
+        elif kind == "pr":
+            if val:
+                if val not in seen_prs:
+                    seen_prs.add(val)
+                    prs.append(val)
+            else:
+                bare_pr_count += 1
+        elif kind == "claude_session":
+            sess_count += 1
+        elif kind == "slack":
+            slack_count += 1
+        elif kind == "pagerduty":
+            pds.append(val)
+        elif kind:
+            other.append(kind)
+
+    jiras.sort()
+    out: list[tuple[str, str]] = []
+    for k in jiras:
+        out.append(
+            _pill(
+                "jira",
+                "" if k == "jira" else k,
+                bg="48;5;24",
+                label_fg="38;5;117",
+                val_fg="38;5;195",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    for ref in prs:
+        out.append(
+            _pill(
+                "pr",
+                ref,
+                bg="48;5;54",
+                label_fg="38;5;183",
+                val_fg="38;5;225",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    if bare_pr_count:
+        out.append(
+            _pill(
+                "pr",
+                "" if bare_pr_count == 1 else f"×{bare_pr_count}",
+                bg="48;5;54",
+                label_fg="38;5;183",
+                val_fg="38;5;225",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    if sess_count:
+        out.append(
+            _pill(
+                "claude session",
+                "" if sess_count == 1 else f"×{sess_count}",
+                bg="48;5;94",
+                label_fg="38;5;216",
+                val_fg="38;5;223",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    if slack_count:
+        out.append(
+            _pill(
+                "slack",
+                "" if slack_count == 1 else f"×{slack_count}",
+                bg="48;5;58",
+                label_fg="38;5;222",
+                val_fg="38;5;228",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    for ref in pds:
+        out.append(
+            _pill(
+                "pagerduty",
+                ref,
+                bg="48;5;52",
+                label_fg="38;5;210",
+                val_fg="38;5;217",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    for kind in other:
+        out.append(
+            _pill(
+                kind,
+                "",
+                bg="48;5;238",
+                label_fg="38;5;250",
+                val_fg="38;5;252",
+                color=color,
+                dim_all=dim_all,
+            )
+        )
+    return out
+
+
+def _children_from_chips(chips: list[str]) -> list[dict[str, str]]:
+    """Fallback conversion when _render_ls is called with chip strings only."""
+    out: list[dict[str, str]] = []
+    for c in chips:
+        if c == "pr":
+            out.append({"kind": "pr", "value": ""})
+        elif c == "slack":
+            out.append({"kind": "slack", "value": ""})
+        elif c == "sess":
+            out.append({"kind": "claude_session", "value": ""})
+        elif JIRA_KEY_RE.fullmatch(c):
+            out.append({"kind": "jira", "value": c})
+        else:
+            out.append({"kind": c, "value": ""})
+    return out
+
+
+def _pack_badges(
+    badges: list[tuple[str, str]], max_width: int, indent: str
+) -> list[str]:
+    if not badges:
+        return []
+    lines: list[str] = []
+    cur_styled: list[str] = []
+    cur_len = 0
+    sep = " "
+    for plain, styled in badges:
+        add_len = len(plain) if not cur_styled else len(sep) + len(plain)
+        if cur_styled and cur_len + add_len > max_width:
+            lines.append(indent + sep.join(cur_styled))
+            cur_styled = [styled]
+            cur_len = len(plain)
+        else:
+            cur_styled.append(styled)
+            cur_len += add_len
+    if cur_styled:
+        lines.append(indent + sep.join(cur_styled))
+    return lines
+
+
+def _split_next_items(text: str) -> list[str]:
+    items: list[str] = []
+    for raw_line in text.splitlines():
+        para = " ".join(raw_line.split())
+        if not para:
+            continue
+        if re.match(r"^1\)\s+", para) and re.search(r"(?:^|\s)2\)\s+", para):
+            parts = re.split(r"\s+(?=\d+\)\s+)", para)
+            items.extend(p.strip() for p in parts if p.strip())
+        else:
+            items.append(para)
+    return items
+
+
+def _wrap_next(
+    text: str, width: int, indent: str, *, color: bool, dim_all: bool = False
+) -> list[str]:
+    items = _split_next_items(text)
+    if not items:
+        return []
+    avail = max(16, width - len(indent) - 2)
+    arrow = _style("→", _ANSI_FG_DIM if dim_all else _ANSI_FG_YELLOW, color=color)
+    text_codes = (_ANSI_FG_DIM,) if dim_all else (_ANSI_FG_TEXT,)
+    num_codes = (_ANSI_FG_DIM,) if dim_all else (_ANSI_FG_SAND,)
+    lines: list[str] = []
+    for idx, item in enumerate(items):
+        m = re.match(r"^(\d+\)\s+)", item)
+        marker = m.group(1) if m else ""
+        sub_indent = " " * len(marker)
+        wrapped = textwrap.wrap(
+            item,
+            width=avail,
+            subsequent_indent=sub_indent,
+            break_long_words=True,
+            break_on_hyphens=False,
+        ) or [item]
+        for line_i, wline in enumerate(wrapped):
+            lead = f"{indent}{arrow} " if (idx == 0 and line_i == 0) else f"{indent}  "
+            if line_i == 0 and marker and wline.startswith(marker):
+                body = (
+                    _style(marker, *num_codes, color=color)
+                    + _style(wline[len(marker):], *text_codes, color=color)
+                )
+            else:
+                body = _style(wline, *text_codes, color=color)
+            lines.append(lead + body)
+    return lines
+
+
+def _render_ls(
+    profiles: list[str],
+    rows: list[dict[str, Any]],
+    *,
+    show_all: bool,
+    children_by_id: dict[str, list[dict[str, str]]] | None = None,
+    color: bool | None = None,
+    width: int | None = None,
+    now_local: datetime | None = None,
+) -> str:
+    use_color = _use_color() if color is None else color
+    term_cols = (
+        width
+        if width is not None
+        else shutil.get_terminal_size(fallback=(100, 24)).columns
+    )
+    content_width = max(24, min(term_cols, 108))
+    ref_now = now_local or datetime.now().astimezone()
+
+    by_prof: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_prof.setdefault(r["profile"], []).append(r)
+
+    out_lines: list[str] = []
+    first_section = True
+    for prof in profiles:
+        items = by_prof.get(prof) or []
+        if not items:
+            continue
+        if not first_section:
+            out_lines.append("")
+        first_section = False
+
+        open_n = sum(1 for r in items if r.get("status") == "open")
+        done_n = len(items) - open_n
+        if show_all and done_n:
+            count_s = f"{open_n} open · {done_n} done"
+        else:
+            count_s = f"{open_n} open"
+        prof_fg = _ANSI_FG_CYAN if prof == "ithaka" else _ANSI_FG_VIOLET
+        header = (
+            _style(prof, _ANSI_BOLD, prof_fg, color=use_color)
+            + "  "
+            + _style(count_s, _ANSI_FG_MUTED, color=use_color)
+        )
+        out_lines.append(header)
+        out_lines.append(_style("─" * content_width, _ANSI_FG_RULE, color=use_color))
+
+        wide = content_width >= 72
+        body_indent = " " * 12 if wide else "  "
+        body_width = max(16, content_width - len(body_indent))
+
+        for r in items:
+            out_lines.append("")
+            is_done = r.get("status") != "open"
+            icon = (
+                _style("✓", _ANSI_FG_DIM, color=use_color)
+                if is_done
+                else _style("●", _ANSI_FG_GREEN, color=use_color)
+            )
+            rid = r["id"]
+            styled_id = _style(
+                rid, _ANSI_FG_DIM if is_done else _ANSI_FG_CYAN, color=use_color
+            )
+            prefix_styled = f"{icon} {styled_id}  "
+            prefix_len = 1 + 1 + len(rid) + 2  # 12 for 8-char hex id
+
+            title = (r.get("title") or "").strip() or "(untitled)"
+            age, age_days = _format_age(r.get("updated") or "", ref_now)
+            if is_done:
+                age_label = f"done · {age}" if age else "done"
+                age_fg = _ANSI_FG_DIM
+            else:
+                age_label = age
+                if age_days is not None and age_days <= 1:
+                    age_fg = _ANSI_FG_MINT
+                elif age_days is not None and age_days <= 6:
+                    age_fg = _ANSI_FG_GOLD
+                else:
+                    age_fg = _ANSI_FG_MUTED
+            styled_age = _style(age_label, age_fg, color=use_color) if age_label else ""
+
+            title_codes = (_ANSI_FG_DIM,) if is_done else (_ANSI_BOLD, _ANSI_FG_WHITE)
+            age_reserve = len(age_label) + 2 if age_label else 0
+            avail_title = content_width - prefix_len - age_reserve
+
+            if avail_title >= 20:
+                title_lines = textwrap.wrap(
+                    title,
+                    width=avail_title,
+                    break_long_words=True,
+                    break_on_hyphens=False,
+                ) or [title]
+                first_t = title_lines[0]
+                if age_label:
+                    pad = max(2, content_width - prefix_len - len(first_t) - len(age_label))
+                    out_lines.append(
+                        prefix_styled
+                        + _style(first_t, *title_codes, color=use_color)
+                        + (" " * pad)
+                        + styled_age
+                    )
+                else:
+                    out_lines.append(
+                        prefix_styled + _style(first_t, *title_codes, color=use_color)
+                    )
+                for cont in title_lines[1:]:
+                    out_lines.append(
+                        body_indent + _style(cont, *title_codes, color=use_color)
+                    )
+            else:
+                # Very narrow terminal: put header + age cleanly without cramping.
+                out_lines.append(
+                    prefix_styled
+                    + (styled_age if age_label else "")
+                )
+                for tline in textwrap.wrap(
+                    title,
+                    width=body_width,
+                    break_long_words=True,
+                    break_on_hyphens=False,
+                ):
+                    out_lines.append(
+                        body_indent + _style(tline, *title_codes, color=use_color)
+                    )
+
+            if children_by_id is not None and rid in children_by_id:
+                child_list = children_by_id[rid]
+            else:
+                child_list = _children_from_chips(r.get("chips") or [])
+            badges = _format_child_tags(child_list, color=use_color, dim_all=is_done)
+            out_lines.extend(_pack_badges(badges, body_width, body_indent))
+
+            nxt = (r.get("next") or "").strip()
+            if nxt:
+                out_lines.extend(
+                    _wrap_next(nxt, content_width, body_indent, color=use_color, dim_all=is_done)
+                )
+
+    if not out_lines:
+        msg = "No blocks." if show_all else "No open blocks."
+        return _style(msg, _ANSI_FG_MUTED, color=use_color)
+    return "\n".join(out_lines)
+
+
 def cmd_ls(args: argparse.Namespace) -> None:
     # Always both profiles — cwd auto-profile made `ls` look empty outside Ithaka.
     profiles = ["ithaka", "personal"]
     if args.profile:
         profiles = [args.profile]
     rows: list[dict[str, Any]] = []
+    children_by_id: dict[str, list[dict[str, str]]] = {}
     for prof in profiles:
         nodes = load_nodes(prof)
+        by_id = {n["id"]: n for n in nodes}
+        adj: dict[str, list[str]] = {}
+        for e in load_edges(prof):
+            adj.setdefault(e["a"], []).append(e["b"])
+            adj.setdefault(e["b"], []).append(e["a"])
         blocks = [n for n in nodes if n.get("kind") == "block"]
         if not args.all:
             blocks = [n for n in blocks if n.get("status") == "open"]
@@ -1141,27 +1644,28 @@ def cmd_ls(args: argparse.Namespace) -> None:
                     "updated": updated,
                 }
             )
+            if not args.json:
+                children_by_id[b["id"]] = _block_children(
+                    b["id"],
+                    by_id,
+                    adj,
+                    include_done_sessions=b.get("status") != "open",
+                )
     if args.json:
         # Panel wants one list: newest-touched first across profiles.
         rows.sort(key=lambda r: r.get("updated") or "", reverse=True)
         print(json.dumps(rows))
         return
-    by_prof: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
-        by_prof.setdefault(r["profile"], []).append(r)
-    for prof in profiles:
-        items = by_prof.get(prof) or []
-        if not items:
-            continue
-        print(f"# {prof}")
-        for r in items:
-            chip_s = " ".join(r["chips"])
-            nxt = r["next"]
-            day = (r.get("updated") or "")[:10]
-            print(
-                f"{r['id']}  [{r['status']}]  {day}  {r['title']}  {chip_s}"
-                + (f"  next={nxt}" if nxt else "")
-            )
+    color_mode = getattr(args, "color", "auto")
+    print(
+        _render_ls(
+            profiles,
+            rows,
+            show_all=bool(args.all),
+            children_by_id=children_by_id,
+            color=_use_color(color_mode),
+        )
+    )
 
 def parse_jira_token(token: str) -> str:
     token = token.strip()
@@ -1224,6 +1728,14 @@ def _best_claude_resume(block: dict[str, Any]) -> str | None:
     return None
 
 
+def _link_hint(block: dict[str, Any]) -> str:
+    """Seed suffix: new sessions must link themselves (and the Jira) to the block."""
+    return (
+        f" First, use the slate skill to link this session to slate block {block['id']}"
+        " and its Jira issue."
+    )
+
+
 def open_existing_block(block: dict[str, Any], root: str | None = None) -> None:
     """Focus stored kitty_pid / discover by Claude UUID; else --resume; else seed."""
     prof = node_profile(block)
@@ -1258,7 +1770,7 @@ def open_existing_block(block: dict[str, Any], root: str | None = None) -> None:
     if notes:
         parts.append("Latest note: " + str(notes[-1].get("text", ""))[:400])
     print(f"block={block['id']} profile={prof} root={root_dir} resume=seed", file=sys.stderr)
-    open_claude_session(block, root_dir, title, " ".join(parts), title=title)
+    open_claude_session(block, root_dir, title, " ".join(parts) + _link_hint(block), title=title)
 
 
 def cmd_open(args: argparse.Namespace) -> None:
@@ -1321,7 +1833,7 @@ def cmd_open(args: argparse.Namespace) -> None:
         )
     else:
         print(f"block={block['id']} profile={prof} root={root}", file=sys.stderr)
-        open_claude_session(block, root, str(tab), seed, title=str(title))
+        open_claude_session(block, root, str(tab), seed + _link_hint(block), title=str(title))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1411,6 +1923,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--all", action="store_true", help="include recent done")
     sp.add_argument("--profile", choices=["ithaka", "personal"], help="one profile only")
     sp.add_argument("--json", action="store_true", help="machine-readable list for noctalia-slate")
+    sp.add_argument(
+        "--color",
+        choices=["auto", "always", "never"],
+        default="auto",
+        help="colorize output (default: auto)",
+    )
     sp.add_argument(
         "--all-profiles",
         action="store_true",
