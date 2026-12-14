@@ -43,6 +43,10 @@ slate park <same targets>                                # block only, no sessio
 # or in an existing Claude session — skill runs (records $CLAUDE_CODE_SESSION_ID):
 slate start "flaky auth · PROJ-456" --jira PROJ-456 \
   --claude-session "$CLAUDE_CODE_SESSION_ID"
+# --block is the card. With both flags the jira is linked onto that block;
+# start does not create a second card.
+slate start "flaky auth · PROJ-456" --jira PROJ-456 --block <block-id> \
+  --claude-session "$CLAUDE_CODE_SESSION_ID"
 # → agent_session.refs.claude_session + kitty_pid (OS window). Open focuses kitty_pid if
 #   live (Hyprland or Umbriel; see cli/compositors.py), else discovers by UUID, else
 #   `claude --resume <uuid>`.

@@ -333,15 +333,18 @@ def find_block_for_jira(key: str) -> dict[str, Any] | None:
     return None
 
 
-def ensure_jira(key: str, title: str | None = None) -> dict[str, Any]:
+def ensure_jira(key: str, title: str | None = None, profile: str | None = None) -> dict[str, Any]:
     key = key.upper()
-    existing = resolve_node(f"jira:{key}")
+    # profile= limits the lookup to that ledger so a --block in one profile
+    # does not attach a same-key jira node that lives in the other.
+    existing = resolve_node(f"jira:{key}", profile) if profile else resolve_node(f"jira:{key}")
     if existing:
         return existing
+    prof = profile or active_profile()
     nid = new_id()
     node = {
         "id": nid,
-        "profile": active_profile(),
+        "profile": prof,
         "kind": "jira",
         "title": title or key,
         "status": "open",
@@ -350,7 +353,7 @@ def ensure_jira(key: str, title: str | None = None) -> dict[str, Any]:
         "ended": None,
         "refs": {"jira": key},
     }
-    append_jsonl(nodes_path(), node)
+    append_jsonl(nodes_path(prof), node)
     return node
 
 
@@ -821,13 +824,20 @@ def cmd_start(args: argparse.Namespace) -> None:
     title = " ".join(args.title) if args.title else "session"
     root = resolve_root(args.root)
     block: dict[str, Any]
-    if args.jira:
-        block = ensure_block_for_jira(args.jira, title=f"{args.jira} · {title}")
-    elif args.block:
+    if args.block:
+        # --block is the card even when --jira is also set. Checking --jira
+        # first used to call ensure_block_for_jira and mint a second block
+        # whenever that key was not already on an open card.
         found = get_node(args.block) or resolve_node(args.block)
         if not found or found.get("kind") != "block":
             die(f"unknown block {args.block}")
         block = found
+        if args.jira:
+            prof = node_profile(block)
+            jira = ensure_jira(args.jira, profile=prof)
+            ensure_link(block["id"], jira["id"], prof)
+    elif args.jira:
+        block = ensure_block_for_jira(args.jira, title=f"{args.jira} · {title}")
     else:
         block_id = new_id()
         block = {
@@ -1852,8 +1862,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("start", help="agent_session linked to a block")
     sp.add_argument("title", nargs="*")
     sp.add_argument("--root")
-    sp.add_argument("--block")
-    sp.add_argument("--jira")
+    sp.add_argument(
+        "--block",
+        help="card to attach to; with --jira, link the key here instead of creating a block",
+    )
+    sp.add_argument(
+        "--jira",
+        help="jira key; alone, find or create its block; with --block, link onto that block",
+    )
     sp.add_argument(
         "--claude-session",
         help="Claude conversation UUID (default: $CLAUDE_CODE_SESSION_ID from agent Bash)",

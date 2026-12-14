@@ -3,13 +3,29 @@ name: slate
 description: >
   Track work on the user's slate ledger (block cards linked to Jira, agent sessions, PRs).
   Use when starting work on a Jira id, pasting a PR/MR review URL, updating next steps/notes,
-  or finishing a block of work. Runs the `slate` CLI.
+  or finishing a block of work, and first thing in any session whose prompt asks to link it to a
+  slate block. Runs the `slate` CLI.
 ---
 
 # slate skill
 
 `slate` is on PATH. Profiles: `work` (under `/path/to/work`) vs `personal`.
 Cards are **blocks**; children (jira, sessions, PRs) link to the block.
+
+## Session launched by `slate open` — link first, always
+
+The seed prompt ends with “link this session to slate block <BID> and its Jira issue”.
+Do this before any other work, in this conversation’s Bash:
+
+1. Find the Jira key: in the seed itself (“Start working on KEY”), or for a PR/MR seed from the
+   PR title → body → branch (`[A-Z][A-Z0-9]+-\d+`).
+2. ```bash
+   SID=$(slate start "short title · KEY" --jira KEY --block BID \
+     --claude-session "$CLAUDE_CODE_SESSION_ID")
+   ```
+   `--block` is the card. `--jira` links the key onto that card; it does not create another block.
+   No key found: drop `--jira`, and `slate note BID "no jira key in PR"`.
+3. `slate show BID`: its neighbors must list the `jira` and this `agent_session`.
 
 ## Implement — user says they’re working on a Jira
 
@@ -29,6 +45,13 @@ Cards are **blocks**; children (jira, sessions, PRs) link to the block.
 4. Progress: `slate note <block-id> "…"`, `slate next <block-id> "…"`.
 5. Finish the effort: `slate done-block <block-id>` or `slate done-block jira:KEY`.
    Session-only: `slate done <session-id>` (does not close the whole card).
+
+## User says “mark the slate done” / “mark the session done”
+
+Either phrasing means **close the card**: run `slate done-block <block-id>` (or
+`slate done-block jira:KEY`), not just `slate done <session-id>`. Use the block this
+conversation linked to; if unsure, find it with `slate ls` / `slate show`. Confirm with
+`slate show <block-id>` that the block is done.
 
 **Linking the Claude conversation id is the agent’s job** (this skill). `slate open` already
 stores `kitty_pid` on the `agent_session` for the window it launched; `slate start` **updates

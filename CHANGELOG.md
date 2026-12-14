@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.20 — 2026-12-14
+
+### Fixed
+
+- `slate start --jira KEY --block ID` keeps that block and links the jira onto
+  it. `--jira` used to win and create a second card whenever the key was not
+  already on an open block. `--jira` alone still finds or creates a block.
+
 ## 0.2.19 — 2026-12-14
 
 ### Added
