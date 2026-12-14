@@ -15,6 +15,26 @@ local function request(action: string, extra: table?)
   noctalia.state.set("request", req)
 end
 
+local function shQuote(s: string): string
+  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+-- Launch from this click. runAsync with no callback double-forks, so it
+-- survives panel.close(). A callback, or a state.request the service handles
+-- after this panel is gone, was not starting `slate open`.
+local function openSession(token: string)
+  if type(token) ~= "string" or token == "" then
+    return
+  end
+  noctalia.log("slate panel open " .. token)
+  local started = noctalia.runAsync("slate open " .. shQuote(token))
+  if started == false then
+    noctalia.notifyError("Slate", "could not start slate open")
+    return
+  end
+  panel.close()
+end
+
 local function trunc(s: string, n: number): string
   if type(s) ~= "string" then
     return ""
@@ -83,11 +103,7 @@ local function offerBanner(offer)
         variant = "outline",
         controlSize = "sm",
         onClick = function()
-          -- Service is the long-lived entry, so it owns slate open. Close
-          -- after the request is queued: a panel-owned runAsync dies with
-          -- the panel, and a focused kitty stays hidden under this layer.
-          request("open", { token = offer.token })
-          panel.close()
+          openSession(tostring(offer.token or ""))
         end,
       }),
       ui.button({
@@ -191,13 +207,7 @@ local function blockCard(b, index)
       tooltip = noctalia.tr("open"),
       enabled = type(openToken) == "string" and openToken ~= "",
       onClick = function()
-        if type(openToken) == "string" and openToken ~= "" then
-          -- Service is the long-lived entry, so it owns slate open. Close
-          -- after the request is queued: a panel-owned runAsync dies with
-          -- the panel, and a focused kitty stays hidden under this layer.
-          request("open", { token = openToken })
-          panel.close()
-        end
+        openSession(tostring(openToken or ""))
       end,
     }),
     ui.button({
@@ -219,7 +229,14 @@ local function blockCard(b, index)
     gap = 6,
     align = "stretch",
   }, {
-    ui.column({ gap = 4, align = "stretch" }, bodyKids),
+    ui.column({
+      key = "body-" .. tostring(b.id),
+      gap = 4,
+      align = "stretch",
+      onClick = function()
+        openSession(tostring(openToken or ""))
+      end,
+    }, bodyKids),
     ui.separator({}),
     ui.row({ align = "center", justify = "space_between" }, {
       ui.label({ text = meta, fontSize = 10, color = CARD_MUTED, flexGrow = 1 }),

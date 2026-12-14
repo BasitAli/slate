@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.21 — 2026-12-14
+
+### Fixed
+
+- The panel play button (and a click on the card body) runs `slate open`
+  directly, with no callback, then closes the panel. Routing the click through
+  the service and closing the panel in the same click never started a session.
+
 ## 0.2.20 — 2026-12-14
 
 ### Fixed
