@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import compositors
+
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "slate"
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "slate"
 STATE = CONFIG / "state.json"
@@ -566,22 +568,11 @@ def _kitty_pid_for_claude_session(claude_sid: str) -> int | None:
     return None
 
 
-def focus_hypr_pid(pid: int) -> bool:
-    """Raise Hyprland window for OS pid. Hyprland 0.55 Lua dispatchers."""
+def focus_kitty_pid(pid: int) -> bool:
+    """Raise the kitty OS window on whichever compositor is running."""
     if not _pid_is_live_kitty(pid):
         return False
-    expr = f'hl.dsp.focus({{ window = "pid:{pid}" }})'
-    try:
-        r = subprocess.run(
-            ["hyprctl", "dispatch", expr],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode == 0 and (r.stdout or "").strip().lower() == "ok"
+    return compositors.focus_window(pid)
 
 
 def open_agent_sessions(block: dict[str, Any]) -> list[dict[str, Any]]:
@@ -627,16 +618,16 @@ def focus_block_window(block: dict[str, Any]) -> bool:
     prune_open_sessions(block)
     for sess in open_agent_sessions(block):
         pid = sess.get("kitty_pid")
-        if isinstance(pid, int) and focus_hypr_pid(pid):
+        if isinstance(pid, int) and focus_kitty_pid(pid):
             return True
-        if isinstance(pid, str) and pid.isdigit() and focus_hypr_pid(int(pid)):
+        if isinstance(pid, str) and pid.isdigit() and focus_kitty_pid(int(pid)):
             return True
     for sess in open_agent_sessions(block):
         cs = (sess.get("refs") or {}).get("claude_session")
         if not cs:
             continue
         pid = _kitty_pid_for_claude_session(str(cs))
-        if pid and focus_hypr_pid(pid):
+        if pid and focus_kitty_pid(pid):
             return True
     return False
 

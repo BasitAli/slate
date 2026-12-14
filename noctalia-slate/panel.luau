@@ -77,12 +77,17 @@ local function offerBanner(offer)
     ui.separator({}),
     ui.row({ align = "center", justify = "end", gap = 4 }, {
       ui.button({
+        key = "offer-open",
         glyph = "player-play",
         text = noctalia.tr("open_session"),
         variant = "outline",
         controlSize = "sm",
         onClick = function()
+          -- Service is the long-lived entry, so it owns slate open. Close
+          -- after the request is queued: a panel-owned runAsync dies with
+          -- the panel, and a focused kitty stays hidden under this layer.
           request("open", { token = offer.token })
+          panel.close()
         end,
       }),
       ui.button({
@@ -179,6 +184,7 @@ local function blockCard(b, index)
   local openToken = b.open
   local actions = {
     ui.button({
+      key = "open-" .. tostring(b.id),
       glyph = "player-play",
       variant = "outline",
       controlSize = "sm",
@@ -186,7 +192,11 @@ local function blockCard(b, index)
       enabled = type(openToken) == "string" and openToken ~= "",
       onClick = function()
         if type(openToken) == "string" and openToken ~= "" then
+          -- Service is the long-lived entry, so it owns slate open. Close
+          -- after the request is queued: a panel-owned runAsync dies with
+          -- the panel, and a focused kitty stays hidden under this layer.
           request("open", { token = openToken })
+          panel.close()
         end
       end,
     }),
@@ -270,7 +280,9 @@ local function render()
 end
 
 function update()
-  render()
+  -- Do not render here. update() is not on the panel tick unless
+  -- setWantsSecondTicks is set, and a render replaces every click closure.
+  -- onOpen and the blocks/offer watches already render.
 end
 
 function onOpen(_context)

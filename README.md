@@ -31,6 +31,7 @@ docs/plans/          # design plans (canonical)
 docs/usage.md        # day-to-day commands
 docs/journeys.md     # user journeys A–F
 cli/slate            # CLI (Python 3, stdlib)
+cli/compositors.py   # focus a kitty pid (Hyprland, Umbriel; add a backend here)
 skill/slate/         # Claude Code skill
 noctalia-slate/      # Noctalia plugin (Phase 2)
 examples/            # profile + Wisp samples

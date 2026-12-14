@@ -44,7 +44,8 @@ slate park <same targets>                                # block only, no sessio
 slate start "flaky auth · PROJ-456" --jira PROJ-456 \
   --claude-session "$CLAUDE_CODE_SESSION_ID"
 # → agent_session.refs.claude_session + kitty_pid (OS window). Open focuses kitty_pid if
-#   live, else discovers by UUID, else `claude --resume <uuid>`.
+#   live (Hyprland or Umbriel; see cli/compositors.py), else discovers by UUID, else
+#   `claude --resume <uuid>`.
 ```
 
 ## Review

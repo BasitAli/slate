@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.19 — 2026-12-14
+
+### Added
+
+- `slate open` raises an existing kitty on Umbriel as well as Hyprland. Compositor
+  backends live in `cli/compositors.py` (`available` + `focus_pid`); append one to
+  `COMPOSITORS` for another compositor. A backend is selected only when its socket
+  exists, so a leftover `XDG_CURRENT_DESKTOP` does not focus the wrong session.
+  Umbriel uses `window-focus-warp` so the pointer follows the kitty onto the
+  other monitor.
+
+### Fixed
+
+- The panel play button closes the panel after queueing `slate open`. The
+  service runs the command (it outlives the panel), and the kitty is no longer
+  focused underneath the panel layer.
+
 ## 0.2.18 — 2026-12-08
 
 ### Changed
