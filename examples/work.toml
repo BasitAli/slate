@@ -1,2 +1,4 @@
 # Copy to ~/.config/slate/work.toml
+# root: where new sessions start
+# prefix: cwd under this selects the profile (defaults to root)
 root = "/path/to/work/projects"

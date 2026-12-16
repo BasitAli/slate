@@ -2,19 +2,20 @@
 
 ## Profiles
 
-Auto: `$PWD` under `/path/to/work` → `work`, else `personal`.
+Auto: `$PWD` under the work profile's `prefix` (or `root`, if `prefix` is unset) → `work`, else `personal`.
 
 ```fish
 slate profile                     # show active + default
 slate profile work              # pin
 slate profile auto                # unpin (cwd / default again)
-slate profile default work      # outside the work root cwd (launcher, home) use work
+slate profile default work      # outside that tree (launcher, home) use work
 ```
 
-Config: `~/.config/slate/<profile>.toml`
+Config: `~/.config/slate/<profile>.toml` (not in git — put the real path only here)
 
 ```toml
 root = "/path/to/work/projects"
+# prefix = "/path/to/work"   # optional; defaults to root
 ```
 
 Root resolution: `--root` → profile `root` → `$PWD`.

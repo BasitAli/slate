@@ -163,13 +163,13 @@ UI: card chip + **Open** → `refs.url`; show linked jira keys on the card.
 
 | Profile | Auto when |
 |---------|-----------|
-| `work` | `$PWD` under `/path/to/work` |
+| `work` | `$PWD` under that profile's `prefix`, or `root` when `prefix` is unset |
 | `personal` | elsewhere |
 
-`~/.config/slate/{work,personal}.toml`:
+`~/.config/slate/{work,personal}.toml` (machine-local; the sample paths are placeholders):
 
 ```toml
-root = "/path/to/work"
+root = "/path/to/work/projects"
 ```
 
 Data: `~/.local/share/slate/{profile}/{nodes,edges}.jsonl`

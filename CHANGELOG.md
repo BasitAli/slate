@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.22 — 2026-12-17
+
+### Changed
+
+- The work profile is chosen from `prefix` in `~/.config/slate/work.toml`,
+  or from `root` when `prefix` is unset. Sample configs use placeholder paths.
+
 ## 0.2.21 — 2026-12-14
 
 ### Fixed

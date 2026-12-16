@@ -24,7 +24,6 @@ import compositors
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "slate"
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "slate"
 STATE = CONFIG / "state.json"
-WORK_PREFIX = "/path/to/work"
 
 JIRA_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 JIRA_BROWSE_RE = re.compile(r"/browse/([A-Z][A-Z0-9]+-\d+)", re.I)
@@ -57,9 +56,33 @@ def save_state(state: dict[str, Any]) -> None:
     STATE.write_text(json.dumps(state, indent=2) + "\n")
 
 
+def _toml(profile: str) -> dict[str, Any]:
+    cfg = CONFIG / f"{profile}.toml"
+    if not cfg.exists():
+        return {}
+    try:
+        data = tomllib.loads(cfg.read_text())
+    except tomllib.TOMLDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _realpath(raw: object) -> str | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return os.path.realpath(os.path.expanduser(raw))
+
+
+def profile_match_prefix(profile: str = "work") -> str | None:
+    """Directory that selects this profile. `prefix` wins; otherwise `root`."""
+    data = _toml(profile)
+    return _realpath(data.get("prefix") or data.get("root"))
+
+
 def profile_for_cwd(cwd: str | None = None) -> str:
     cwd = os.path.realpath(cwd or os.getcwd())
-    if cwd == WORK_PREFIX or cwd.startswith(WORK_PREFIX + os.sep):
+    prefix = profile_match_prefix("work")
+    if prefix and (cwd == prefix or cwd.startswith(prefix + os.sep)):
         return "work"
     return "personal"
 
@@ -185,12 +208,7 @@ def node_profile(node: dict[str, Any]) -> str:
 
 def profile_root(profile: str | None = None) -> str | None:
     profile = profile or active_profile()
-    cfg = CONFIG / f"{profile}.toml"
-    if not cfg.exists():
-        return None
-    data = tomllib.loads(cfg.read_text())
-    root = data.get("root")
-    return os.path.realpath(root) if root else None
+    return _realpath(_toml(profile).get("root"))
 
 
 def resolve_root(explicit: str | None, profile: str | None = None) -> str:
@@ -659,9 +677,9 @@ def _fish_c_in_root(
     resume_id: str | None = None,
     continue_session: bool = False,
 ) -> str:
-    """cd into root inside -c so directory PWD hook runs after hm-session-vars.
+    """cd into root inside -c so directory hooks run after the shell session vars.
 
-    conf.d seeds before the tools directory exists; kitty --directory alone is not enough.
+    kitty --directory alone is not enough: those hooks have not run yet.
     """
     inner = _claude_fish_c(
         seed, resume_id=resume_id, continue_session=continue_session
