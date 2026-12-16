@@ -2,13 +2,13 @@
 
 ## Profiles
 
-Auto: `$PWD` under the work profile's `prefix` (or `root`, if `prefix` is unset) → `work`, else `personal`.
+Auto: `$PWD` under a profile's `prefix` (or `root`, if `prefix` is unset) selects that profile, else `personal`. The sample name is `work`. Any other `~/.config/slate/<name>.toml` works the same way.
 
 ```fish
 slate profile                     # show active + default
-slate profile work              # pin
+slate profile work                # pin
 slate profile auto                # unpin (cwd / default again)
-slate profile default work      # outside that tree (launcher, home) use work
+slate profile default work        # outside that tree (launcher, home) use work
 ```
 
 Config: `~/.config/slate/<profile>.toml` (not in git — put the real path only here)
@@ -23,8 +23,8 @@ Root resolution: `--root` → profile `root` → `$PWD`.
 ## Blocks (cards)
 
 ```fish
-slate ls                   # open blocks, newest-touched first (work + personal)
-slate ls --profile work  # one profile
+slate ls                   # open blocks, newest-touched first (every profile)
+slate ls --profile work    # one profile
 slate ls --all             # + 20 most recently updated (incl. done)
 slate show <id|KEY>        # full node JSON — notes[] is append-only history
 slate prune [block]        # drop duplicate open agent_sessions (1 keeper)

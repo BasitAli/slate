@@ -59,10 +59,7 @@ BasitAli/slate/
 
 Imperative runtime data stays on the machine: `~/.local/share/slate/`, `~/.config/slate/*.toml`.
 
-**Local clone path:** [`/path/to/slate`](/path/to/slate)  
-(same tree as `noctalia-worldclock` and other personal BasitAli projects under `/path/to/personal/`).
-
-**Bootstrap:** `gh repo create BasitAli/slate` → clone/create at that path → copy this plan into `docs/plans/slate.md` → seed README, CHANGELOG, ROADMAP → Phase 1.
+**Bootstrap:** `gh repo create BasitAli/slate` → clone it → copy this plan into `docs/plans/slate.md` → seed README, CHANGELOG, ROADMAP → Phase 1.
 
 ## Vision
 

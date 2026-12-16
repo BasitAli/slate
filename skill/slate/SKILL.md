@@ -9,7 +9,7 @@ description: >
 
 # slate skill
 
-`slate` is on PATH. Profiles: `work` (cwd under that profile's `prefix` or `root`) vs `personal`.
+`slate` is on PATH. Profiles: `work` (cwd under that profile's `prefix` or `root`) vs `personal`. Any other name in `~/.config/slate/<name>.toml` works the same way.
 Cards are **blocks**; children (jira, sessions, PRs) link to the block.
 
 ## Session launched by `slate open` — link first, always

@@ -73,33 +73,71 @@ def _realpath(raw: object) -> str | None:
     return os.path.realpath(os.path.expanduser(raw))
 
 
-def profile_match_prefix(profile: str = "work") -> str | None:
+_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+_RESERVED_PROFILE_NAMES = frozenset({"auto", "default"})
+
+
+def valid_profile_name(name: str) -> bool:
+    return bool(_PROFILE_NAME_RE.fullmatch(name)) and name not in _RESERVED_PROFILE_NAMES
+
+
+def known_profiles() -> list[str]:
+    """Names from ~/.config/slate/*.toml and the data directories.
+
+    personal is always included and listed last. Other names sort alphabetically.
+    """
+    names: set[str] = {"personal"}
+    if CONFIG.is_dir():
+        for path in CONFIG.glob("*.toml"):
+            if valid_profile_name(path.stem):
+                names.add(path.stem)
+    if DATA.is_dir():
+        for path in DATA.iterdir():
+            if path.is_dir() and valid_profile_name(path.name):
+                names.add(path.name)
+    rest = sorted(n for n in names if n != "personal")
+    return rest + ["personal"]
+
+
+def profile_match_prefix(profile: str) -> str | None:
     """Directory that selects this profile. `prefix` wins; otherwise `root`."""
     data = _toml(profile)
     return _realpath(data.get("prefix") or data.get("root"))
 
 
 def profile_for_cwd(cwd: str | None = None) -> str:
+    """Longest matching prefix/root among non-personal profiles, else personal."""
     cwd = os.path.realpath(cwd or os.getcwd())
-    prefix = profile_match_prefix("work")
-    if prefix and (cwd == prefix or cwd.startswith(prefix + os.sep)):
-        return "work"
-    return "personal"
+    best: tuple[int, str] | None = None
+    for name in known_profiles():
+        if name == "personal":
+            continue
+        prefix = profile_match_prefix(name)
+        if not prefix:
+            continue
+        if cwd == prefix or cwd.startswith(prefix + os.sep):
+            if best is None or len(prefix) > best[0]:
+                best = (len(prefix), name)
+    return best[1] if best else "personal"
 
 
 def configured_default_profile() -> str:
-    """Fallback when cwd is not under the work root and nothing is pinned."""
-    return load_state().get("default") or "personal"
+    """Fallback when cwd matches no configured profile and nothing is pinned."""
+    default = load_state().get("default") or "personal"
+    if isinstance(default, str) and valid_profile_name(default):
+        return default
+    return "personal"
 
 
 def active_profile() -> str:
     state = load_state()
-    if state.get("pinned"):
-        return state["pinned"]
+    pinned = state.get("pinned")
+    if isinstance(pinned, str) and pinned:
+        return pinned
     auto = profile_for_cwd()
-    if auto == "work":
-        return "work"
-    # Launcher / noctalia / home shells: use marked default (often work).
+    if auto != "personal":
+        return auto
+    # Launcher / noctalia / home shells: use the marked default.
     return configured_default_profile()
 
 
@@ -192,7 +230,7 @@ def resolve_node(token: str, profile: str | None = None) -> dict[str, Any] | Non
     if profile:
         return _resolve_in(token, profile)
     seen: set[str] = set()
-    for p in (active_profile(), "work", "personal"):
+    for p in (active_profile(), *known_profiles()):
         if p in seen:
             continue
         seen.add(p)
@@ -264,7 +302,7 @@ def ensure_link(a: str, b: str, profile: str | None = None) -> None:
 
 def update_node(nid: str, profile: str | None = None, **fields: Any) -> dict[str, Any]:
     if profile is None:
-        for p in ("work", "personal", active_profile()):
+        for p in (*known_profiles(), active_profile()):
             if get_node(nid, p):
                 profile = p
                 break
@@ -292,7 +330,7 @@ def cmd_profile(args: argparse.Namespace) -> None:
         active = active_profile()
         if pinned:
             how = "pinned"
-        elif auto == "work":
+        elif auto != "personal":
             how = f"auto from cwd → {auto}"
         else:
             how = f"default → {default}"
@@ -302,8 +340,8 @@ def cmd_profile(args: argparse.Namespace) -> None:
             print(f"pinned: {pinned}")
         return
     if parts[0] == "default":
-        if len(parts) != 2 or parts[1] not in ("work", "personal"):
-            die("usage: slate profile default work|personal")
+        if len(parts) != 2 or not valid_profile_name(parts[1]):
+            die("usage: slate profile default <name>")
         state["default"] = parts[1]
         save_state(state)
         print(f"default: {parts[1]}")
@@ -313,8 +351,8 @@ def cmd_profile(args: argparse.Namespace) -> None:
         save_state(state)
         print(f"unpinned; active → {active_profile()}")
         return
-    if len(parts) != 1 or parts[0] not in ("work", "personal"):
-        die("usage: slate profile [work|personal|auto|default work|personal]")
+    if len(parts) != 1 or not valid_profile_name(parts[0]):
+        die("usage: slate profile [<name>|auto|default <name>]")
     state["pinned"] = parts[0]
     save_state(state)
     print(f"pinned: {parts[0]}")
@@ -1076,7 +1114,7 @@ def cmd_prune(args: argparse.Namespace) -> None:
             node = found or die("not a block (and no linked block found)")
         blocks = [node]
     else:
-        for prof in ("work", "personal"):
+        for prof in known_profiles():
             for n in load_nodes(prof):
                 if n.get("kind") == "block" and n.get("status") == "open":
                     blocks.append(n)
@@ -1519,7 +1557,7 @@ def _render_ls(
             count_s = f"{open_n} open · {done_n} done"
         else:
             count_s = f"{open_n} open"
-        prof_fg = _ANSI_FG_CYAN if prof == "work" else _ANSI_FG_VIOLET
+        prof_fg = _ANSI_FG_VIOLET if prof == "personal" else _ANSI_FG_CYAN
         header = (
             _style(prof, _ANSI_BOLD, prof_fg, color=use_color)
             + "  "
@@ -1626,8 +1664,8 @@ def _render_ls(
 
 
 def cmd_ls(args: argparse.Namespace) -> None:
-    # Always both profiles — cwd auto-profile made `ls` look empty outside the work root.
-    profiles = ["work", "personal"]
+    # Every known profile — cwd used to hide cards that lived on another profile.
+    profiles = known_profiles()
     if args.profile:
         profiles = [args.profile]
     rows: list[dict[str, Any]] = []
@@ -1861,12 +1899,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser(
         "profile",
-        help="show / pin / auto / default profile (default used outside the work root cwd)",
+        help="show / pin / auto / default profile (default used when cwd matches no profile)",
     )
     sp.add_argument(
         "name",
         nargs="*",
-        help="work | personal | auto | default work|personal",
+        help="<name> | auto | default <name>",
     )
     sp.set_defaults(func=cmd_profile)
 
@@ -1944,9 +1982,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("id")
     sp.set_defaults(func=cmd_show)
 
-    sp = sub.add_parser("ls", help="open blocks (both profiles; cwd no longer hides work)")
+    sp = sub.add_parser("ls", help="open blocks across every profile")
     sp.add_argument("--all", action="store_true", help="include recent done")
-    sp.add_argument("--profile", choices=["work", "personal"], help="one profile only")
+    sp.add_argument("--profile", help="one profile only")
     sp.add_argument("--json", action="store_true", help="machine-readable list for noctalia-slate")
     sp.add_argument(
         "--color",

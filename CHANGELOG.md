@@ -1,10 +1,17 @@
 # Changelog
 
+## 0.2.23 — 2026-12-17
+
+### Changed
+
+- Profile names come from `~/.config/slate/<name>.toml` and the data directories.
+  The sample profile is `work`. `personal` stays the fallback.
+
 ## 0.2.22 — 2026-12-17
 
 ### Changed
 
-- The work profile is chosen from `prefix` in `~/.config/slate/work.toml`,
+- A profile is chosen from `prefix` in `~/.config/slate/<name>.toml`,
   or from `root` when `prefix` is unset. Sample configs use placeholder paths.
 
 ## 0.2.21 — 2026-12-14
@@ -128,14 +135,14 @@
 
 ### Fixed
 
-- **`slate open` from launcher/home** uses `slate profile default` (set to `work`) instead of
+- **`slate open` from launcher/home** uses `slate profile default` instead of
   personal/`$HOME`
 - Kitty windows from `slate open` get the same random dark bg/tab tint as interactive fish
   (claude is launched directly, so `kitty-window-bg.fish` never ran)
 
 ### Added
 
-- `slate profile default work|personal` — fallback when cwd is not under the work root
+- `slate profile default <name>` — fallback when cwd matches no profile
 
 ## 0.2.5 — 2026-11-18
 
@@ -193,7 +200,7 @@
   review (URL), capture (jira), open (kitty + claude seed), show/ls
 - Claude **skill** (`skill/slate`) for implement + review journeys
 - **noctalia-slate** stub + `catalog.toml`
-- **CLI:** `ls`/`show` search both profiles (cwd no longer hides work); `open` accepts browse URLs;
+- **CLI:** `ls`/`show` search every profile (cwd no longer hides another profile); `open` accepts browse URLs;
   capture help clarifies no session
 - **Wisp** sample macros (`examples/wisp-slate-commands.toml`) — launch kitty + type `slate …`
   (no Wisp `exec` action)

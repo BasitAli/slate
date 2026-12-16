@@ -7,8 +7,7 @@ clipboard offer; Wisp macros optional. See [ROADMAP.md](ROADMAP.md).
 ## Quick start
 
 ```fish
-# after install (nixos-config wires PATH), or:
-set -x PATH /path/to/slate/cli $PATH
+# install puts `slate` on PATH; from a clone, add its cli/ directory
 
 mkdir -p ~/.config/slate
 cp examples/work.toml ~/.config/slate/work.toml   # edit root=
