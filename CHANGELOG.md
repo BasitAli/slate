@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.24 — 2026-12-17
+
+### Fixed
+
+- The panel Done button keeps its click handler across a list refresh and
+  runs `slate done-block` from the click.
+
 ## 0.2.23 — 2026-12-17
 
 ### Changed

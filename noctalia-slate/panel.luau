@@ -1,11 +1,12 @@
 --!nonstrict
 -- Block cards styled like sticky-notes: filled rounded card, body, separator,
--- footer with meta + outline sm actions. Actions via state.request → service.
-
-local seq = tonumber(noctalia.formatTime("%s")) or 0
+-- footer with meta + outline sm actions. Play and Done run from the click.
 
 local function request(action: string, extra: table?)
-  seq = seq + 1
+  -- Continue from the last published seq. A counter frozen at panel-load time
+  -- falls behind a later refresh and the service ignores the click.
+  local prev = noctalia.state.get("request")
+  local seq = ((type(prev) == "table" and tonumber(prev.seq)) or 0) + 1
   local req = { seq = seq, action = action }
   if type(extra) == "table" then
     for k, v in pairs(extra) do
@@ -33,6 +34,26 @@ local function openSession(token: string)
     return
   end
   panel.close()
+end
+
+local function markDone(token: string)
+  if type(token) ~= "string" or token == "" then
+    return
+  end
+  -- Run from this click. An unkeyed button loses its handler on refresh,
+  -- and state.request can be ignored. The panel stays open for the callback.
+  noctalia.log("slate panel done " .. token)
+  local started = noctalia.runAsync("slate done-block " .. shQuote(token), function(r)
+    if r.exitCode == 0 then
+      noctalia.notify("Slate", "Done")
+      request("refresh")
+    else
+      noctalia.notifyError("Slate", noctalia.string.trim(r.stderr or "failed"))
+    end
+  end, 15000)
+  if started == false then
+    noctalia.notifyError("Slate", "could not mark done")
+  end
 end
 
 local function trunc(s: string, n: number): string
@@ -211,12 +232,15 @@ local function blockCard(b, index)
       end,
     }),
     ui.button({
+      -- A blocks refresh re-renders this list. Without a key the new tree
+      -- drops this handler, and the click does nothing.
+      key = "done-" .. tostring(b.id),
       glyph = "check",
       variant = "outline",
       controlSize = "sm",
       tooltip = noctalia.tr("done"),
       onClick = function()
-        request("done", { token = b.id })
+        markDone(tostring(b.id or ""))
       end,
     }),
   }
